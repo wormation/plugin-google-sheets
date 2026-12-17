@@ -1,7 +1,7 @@
 # Google Sheets for Wormation
 
 `sheets.values` reads cells or appends rows with the Google Sheets v4 API.
-Upgrade all servers and workers to a build **newer than v0.32.0** supporting
+Upgrade all servers and workers to **Wormation v0.33.0 or later** supporting
 `http-alternative` (tested at `d375c78`) and activate protocol 0.3.
 
 ## Connect

@@ -165,15 +165,11 @@ def check(args):
         assert result["status"] == "failed" and not calls
         call("PluginService/SetPluginActivation", **http)
         if args.migration:
-            # The shared helper revokes approvedTypes; HTTP uses an operation grant instead.
-            def migration_call(method, **params):
-                if method == "PluginService/SetPluginActivation" and not params["approvedTypes"]:
-                    return withdraw()
-                return call(method, **params)
-
-            migration_call.url = call.url
-            for config in (READ, APPEND):
-                api.migration(migration_call, [(NATIVE, generic), (kind, generic)], config, http)
+            for action, config in (("read", READ), ("append", APPEND)):
+                api.migration(call, [(NATIVE, generic), (kind, generic)], config, http)
+                call("PluginService/SetPluginActivation", **activation)
+                api.migration(call, [(NATIVE, generic), (kind, accounts[action])], config, activation)
+                call("PluginService/SetPluginActivation", **http)
             assert not calls
             api.check_second_version(call, args.bundle, activation, flow_id)
         consent.activate(call, provider, [], hosts=HOSTS)
