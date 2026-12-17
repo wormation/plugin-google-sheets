@@ -1,0 +1,54 @@
+{
+  "format": 1,
+  "variables": {},
+  "flows": [
+    {
+      "key": "6f96e64e-4efb-42da-bb66-4a25293dfcfe",
+      "name": "Google Sheets · read cells",
+      "credentials": [
+        {
+          "type": "plugin:4e035beec627474e85be1fcd9b9ac67191d311ba0dce2a5a0cf22b106ed0eab1",
+          "name": "Sheets read"
+        }
+      ],
+      "settings": {
+        "tags": [
+          "node-smoke-test"
+        ]
+      },
+      "definition": {
+        "edges": [
+          {
+            "from": "start",
+            "to": "read"
+          }
+        ],
+        "nodes": [
+          {
+            "id": "start",
+            "type": "trigger.start",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "config": {}
+          },
+          {
+            "id": "read",
+            "type": "tenantpkg.google-sheets.sheets.values@0.1.0:bd82874445b8cf51d21da098c1aac3f19d05f106649c74118a014481927e96bf",
+            "position": {
+              "x": 270,
+              "y": 0
+            },
+            "config": {
+              "spreadsheet": "{{ $json.sheet }}",
+              "range": "{{ $json.cells }}",
+              "operation": "read",
+              "credential": "rustmation:credential:0"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
