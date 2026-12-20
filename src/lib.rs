@@ -1,10 +1,15 @@
+use serde::de::{Deserializer, IgnoredAny, SeqAccess, Visitor};
 use serde_json::{Value, json};
+use std::cell::Cell;
 use url::Url;
 use wormation_plugin_sdk::guest_v3::{self as api, *};
 
 const KIND: &str = "sheets.values";
 const BASE: &str = "https://sheets.googleapis.com";
 const LIMIT: u32 = 10 * 1024 * 1024;
+const MAX_ITEMS: usize = 100_000;
+const MAX_BYTES: usize = 16 * 1024 * 1024;
+const ITEM_LIMIT: &str = "Sheets output exceeds 100,000 items";
 struct Sheets;
 
 impl api::exports::wormation::node::node::Guest for Sheets {
@@ -19,7 +24,8 @@ impl api::exports::wormation::node::node::Guest for Sheets {
                 {"name":"spreadsheet","label":"Spreadsheet ID","type":"string","expression":true,"required":true},
                 {"name":"range","label":"A1 range","type":"string","expression":true,"required":true},
                 {"name":"query","label":"Query parameters","type":"keyValue","templateKeyValues":true,"expression":true},
-                {"name":"body","label":"JSON payload","type":"code","expression":true,"default":"{}","showIf":{"operation":["append"]}}
+                {"name":"body","label":"JSON payload","type":"code","expression":true,"default":"{}","showIf":{"operation":["append"]}},
+                {"name":"useRawData","label":"Raw data (full response)","type":"boolean","widget":"checkbox","runtimeExpression":false,"default":false}
             ]}).to_string()}]
     }
     fn output_ports(_: String, _: String) -> Vec<String> {
@@ -31,49 +37,147 @@ impl api::exports::wormation::node::node::Guest for Sheets {
                 "Expected a fresh Sheets invocation".into(),
             ));
         }
-        let batch = ctx
-            .batch
-            .ok_or_else(|| NodeError::Config("Expected a batch window".into()))?;
-        let config: Value = serde_json::from_str(&ctx.config)
-            .map_err(|_| NodeError::Config("Invalid configuration".into()))?;
-        let method = validate(&config).map_err(NodeError::Config)?;
-        let mut rows = Vec::new();
-        for port in ctx.inputs.iter().filter(|p| p.port == "main") {
-            let items: Vec<serde::de::IgnoredAny> = serde_json::from_str(&port.items)
-                .map_err(|_| NodeError::Config("Invalid input".into()))?;
-            for index in 0..items.len() {
-                let source = Source {
-                    port: "main".into(),
-                    index: batch.offset + index as u32,
-                };
-                let result = request(method, &config, |field| {
-                    serde_json::from_str(&host::render(field, &source)?)
-                        .map_err(|_| format!("Invalid {field}"))
-                })
-                .and_then(|req| host::http_fetch(&req))
-                .and_then(envelope);
-                match result {
-                    Ok(item) => rows.push(Outcome::Item(OutputItem {
-                        port: "main".into(),
-                        item,
-                        origin: Some(source),
-                    })),
-                    Err(message) => {
-                        rows.push(Outcome::Failure(ItemError {
-                            origin: source,
-                            message,
-                        }));
-                        if !ctx.collect_item_errors {
-                            break;
-                        }
+        window(ctx, |method, config, source| {
+            let req = request(method, config, |field| {
+                serde_json::from_str(&host::render(field, source)?)
+                    .map_err(|_| format!("Invalid {field}"))
+            })?;
+            host::http_fetch(&req)
+        })
+    }
+}
+api::export_v3!(Sheets with_types_in api);
+
+// Protocol 0.3 runs all windows of one invocation on a fresh component instance.
+thread_local! {
+    static BUDGET: Cell<Budget> = const { Cell::new(Budget::NEW) };
+}
+
+#[derive(Clone, Copy)]
+struct Budget {
+    items: usize,
+    bytes: usize,
+}
+
+impl Budget {
+    const NEW: Self = Self { items: 0, bytes: 2 }; // [] around the serialized main port
+
+    fn emit(
+        &mut self,
+        body: Value,
+        source: &Source,
+        rows: &mut Vec<Outcome>,
+    ) -> Result<(), NodeError> {
+        let values = match body {
+            Value::Array(values) => values,
+            Value::Null => vec![json!({})],
+            value => vec![value],
+        };
+        if values.len() > MAX_ITEMS - self.items {
+            return Err(NodeError::Execution(ITEM_LIMIT.into()));
+        }
+        for value in values {
+            let item = if value.is_object() {
+                value.to_string()
+            } else {
+                format!(r#"{{"value":{value}}}"#)
+            };
+            let size = item.len() + usize::from(self.items != 0);
+            if size > MAX_BYTES - self.bytes {
+                return Err(NodeError::Execution("Sheets output exceeds 16 MiB".into()));
+            }
+            self.items += 1;
+            self.bytes += size;
+            rows.push(Outcome::Item(OutputItem {
+                port: "main".into(),
+                item,
+                origin: Some(source.clone()),
+            }));
+        }
+        Ok(())
+    }
+}
+
+// A 10 MiB flat array can exhaust guest memory even before expansion.
+// Count without allocating elements when the wire length could exceed the cap.
+fn oversized_array(bytes: &[u8], remaining: usize) -> bool {
+    if bytes.len() < 2 * remaining + 3 || !bytes.trim_ascii_start().starts_with(b"[") {
+        return false;
+    }
+    struct Count<'a>(&'a mut usize, usize);
+    impl<'de> Visitor<'de> for Count<'_> {
+        type Value = ();
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("a JSON array")
+        }
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
+            while *self.0 <= self.1 && seq.next_element::<IgnoredAny>()?.is_some() {
+                *self.0 += 1;
+            }
+            Ok(())
+        }
+    }
+    let mut count = 0;
+    // The regular parser reports malformed JSON. This pass can stop early.
+    let _ =
+        serde_json::Deserializer::from_slice(bytes).deserialize_seq(Count(&mut count, remaining));
+    count > remaining
+}
+
+fn window(
+    ctx: Context,
+    mut fetch: impl FnMut(&str, &Value, &Source) -> Result<host::HttpResponse, String>,
+) -> Result<NodeResult, NodeError> {
+    let batch = ctx
+        .batch
+        .ok_or_else(|| NodeError::Config("Expected a batch window".into()))?;
+    let config: Value = serde_json::from_str(&ctx.config)
+        .map_err(|_| NodeError::Config("Invalid configuration".into()))?;
+    let method = validate(&config).map_err(NodeError::Config)?;
+    let raw = match config.get("useRawData") {
+        None => false,
+        Some(Value::Bool(flag)) => *flag,
+        _ => return Err(NodeError::Config("useRawData must be a boolean".into())),
+    };
+    let mut budget = if batch.offset == 0 {
+        Budget::NEW
+    } else {
+        BUDGET.get()
+    };
+    let mut rows = Vec::new();
+    for port in ctx.inputs.iter().filter(|p| p.port == "main") {
+        let items: Vec<IgnoredAny> = serde_json::from_str(&port.items)
+            .map_err(|_| NodeError::Config("Invalid input".into()))?;
+        for index in 0..items.len() {
+            let source = Source {
+                port: port.port.clone(),
+                index: batch.offset + index as u32,
+            };
+            let reply = fetch(method, &config, &source);
+            if !raw
+                && let Ok(reply) = &reply
+                && (200..300).contains(&reply.status)
+                && oversized_array(&reply.body, MAX_ITEMS - budget.items)
+            {
+                return Err(NodeError::Execution(ITEM_LIMIT.into()));
+            }
+            match reply.and_then(|reply| response(reply, raw)) {
+                Ok(body) => budget.emit(body, &source, &mut rows)?,
+                Err(message) => {
+                    rows.push(Outcome::Failure(ItemError {
+                        origin: source,
+                        message,
+                    }));
+                    if !ctx.collect_item_errors {
+                        return Ok(NodeResult::Output(rows));
                     }
                 }
             }
         }
-        Ok(NodeResult::Output(rows))
     }
+    BUDGET.set(budget);
+    Ok(NodeResult::Output(rows))
 }
-api::export_v3!(Sheets with_types_in api);
 
 fn validate(config: &Value) -> Result<&'static str, String> {
     if config["baseUrl"]
@@ -177,7 +281,7 @@ fn request(
     Ok(req)
 }
 
-fn envelope(reply: host::HttpResponse) -> Result<String, String> {
+fn response(reply: host::HttpResponse, raw: bool) -> Result<Value, String> {
     let body: Value = if reply.body.is_empty() {
         Value::Null
     } else {
@@ -193,6 +297,9 @@ fn envelope(reply: host::HttpResponse) -> Result<String, String> {
                 .collect::<String>()
         ));
     }
+    if !raw {
+        return Ok(body);
+    }
     let mut headers = std::collections::BTreeMap::<String, String>::new();
     for (name, value) in reply.headers {
         headers
@@ -203,12 +310,264 @@ fn envelope(reply: host::HttpResponse) -> Result<String, String> {
             })
             .or_insert(value);
     }
-    Ok(json!({"status":reply.status,"headers":headers,"body":body}).to_string())
+    let mut envelope = json!({"status":reply.status,"headers":headers});
+    envelope["body"] = body;
+    Ok(envelope)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use api::exports::wormation::node::node::Guest;
+
+    fn context(offset: u32, count: usize, config: Value) -> Context {
+        let mut settings = json!({"spreadsheet":"book","range":"A1:C2"});
+        settings
+            .as_object_mut()
+            .unwrap()
+            .extend(config.as_object().unwrap().clone());
+        Context {
+            run_id: "run".into(),
+            node_id: "read".into(),
+            config: settings.to_string(),
+            batch: Some(BatchWindow { offset, total: 18 }),
+            inputs: vec![PortItems {
+                port: "main".into(),
+                items: Value::Array(vec![json!({}); count]).to_string(),
+            }],
+            resumed: false,
+            collect_item_errors: false,
+        }
+    }
+
+    fn reply(body: &[u8]) -> host::HttpResponse {
+        host::HttpResponse {
+            status: 200,
+            headers: vec![("x".into(), "a".into()), ("x".into(), "b".into())],
+            body: body.to_vec(),
+        }
+    }
+
+    fn outputs(result: NodeResult) -> Vec<(u32, Result<Value, String>)> {
+        let NodeResult::Output(rows) = result else {
+            panic!("unexpected suspension")
+        };
+        rows.into_iter()
+            .map(|row| {
+                let (source, value) = match row {
+                    Outcome::Item(item) => {
+                        assert_eq!(item.port, "main");
+                        (
+                            item.origin.unwrap(),
+                            Ok(serde_json::from_str(&item.item).unwrap()),
+                        )
+                    }
+                    Outcome::Failure(error) => (error.origin, Err(error.message)),
+                };
+                assert_eq!(source.port, "main");
+                (source.index, value)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn static_output_control_rejects_invalid_values_before_dispatch() {
+        let descriptor = Sheets::descriptors().pop().unwrap();
+        let schema: Value = serde_json::from_str(&descriptor.config_schema).unwrap();
+        assert_eq!(
+            schema["fields"][6],
+            json!({
+                "name":"useRawData","type":"boolean","widget":"checkbox",
+                "label":"Raw data (full response)","default":false,"runtimeExpression":false
+            })
+        );
+        for flag in [
+            json!(null),
+            json!("false"),
+            json!("{{ true }}"),
+            json!(1),
+            json!([]),
+            json!({}),
+        ] {
+            let result = window(context(0, 1, json!({"useRawData": flag})), |_, _, _| {
+                panic!("dispatched")
+            });
+            assert!(matches!(result, Err(NodeError::Config(msg)) if msg.contains("useRawData")));
+        }
+    }
+
+    #[test]
+    fn response_contract_with_and_without_metadata() {
+        for (body, expected) in [
+            (
+                r#"{"id":7,"body":"note","headers":[],"status":"open"}"#,
+                json!([{"id":7,"body":"note","headers":[],"status":"open"}]),
+            ),
+            (
+                r#"{"items":[1,2],"next":"p"}"#,
+                json!([{"items":[1,2],"next":"p"}]),
+            ),
+            (
+                r#"[{"id":1},2,null,[3],2]"#,
+                json!([{"id":1},{"value":2},{"value":null},{"value":[3]},{"value":2}]),
+            ),
+            ("[]", json!([])),
+            ("null", json!([{}])),
+            ("", json!([{}])),
+            ("false", json!([{"value":false}])),
+            (r#""ok""#, json!([{"value":"ok"}])),
+            (r#""""#, json!([{"value":""}])),
+            (
+                r#"{"values":[["Alice",2,true],["Bob",3.5,false]]}"#,
+                json!([{"values":[["Alice",2,true],["Bob",3.5,false]]}]),
+            ),
+            (r#"{"range":"A1:C2"}"#, json!([{"range":"A1:C2"}])),
+            (
+                r#"{"updates":{"updatedRows":2},"tableRange":"A1:C2"}"#,
+                json!([{"updates":{"updatedRows":2},"tableRange":"A1:C2"}]),
+            ),
+        ] {
+            for config in [
+                json!({}),
+                json!({"useRawData":false}),
+                json!({"useRawData":true}),
+            ] {
+                let mut calls = 0;
+                let result = window(context(0, 1, config.clone()), |_, _, _| {
+                    calls += 1;
+                    Ok(reply(body.as_bytes()))
+                })
+                .unwrap();
+                assert_eq!(calls, 1);
+                let want = if config["useRawData"] == true {
+                    let parsed = if body.is_empty() {
+                        Value::Null
+                    } else {
+                        serde_json::from_str(body).unwrap()
+                    };
+                    json!([{"status":200,"headers":{"x":"a, b"},"body":parsed}])
+                } else {
+                    expected.clone()
+                };
+                assert_eq!(
+                    outputs(result),
+                    want.as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|v| (0, Ok(v.clone())))
+                        .collect::<Vec<_>>()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn empty_first_and_mixed_second_keep_global_origins() {
+        let mut calls = vec![];
+        let result = window(context(15, 2, json!({})), |_, _, source| {
+            calls.push(source.index);
+            Ok(reply(if source.index == 15 {
+                b"[]"
+            } else {
+                br#"[{"n":1},2]"#
+            }))
+        })
+        .unwrap();
+        assert_eq!(calls, [15, 16]);
+        assert_eq!(
+            outputs(result),
+            [(16, Ok(json!({"n":1}))), (16, Ok(json!({"value":2})))]
+        );
+    }
+
+    #[test]
+    fn failures_keep_origins_and_stop_or_collect_without_retry() {
+        for raw in [true, false] {
+            for collect in [true, false] {
+                let mut ctx = context(15, 2, json!({"operation":"append","useRawData":raw}));
+                ctx.collect_item_errors = collect;
+                let mut calls = vec![];
+                let result = window(ctx, |method, _, source| {
+                    assert_eq!(method, "POST");
+                    calls.push(source.index);
+                    if source.index == 15 {
+                        Err("lost acknowledgement".into())
+                    } else {
+                        Ok(reply(b"{}"))
+                    }
+                })
+                .unwrap();
+                let rows = outputs(result);
+                assert_eq!(rows[0], (15, Err("lost acknowledgement".into())));
+                if collect {
+                    assert_eq!(calls, [15, 16]);
+                    assert_eq!(rows[1].0, 16);
+                    assert!(rows[1].1.is_ok());
+                } else {
+                    assert_eq!(calls, [15]);
+                    assert_eq!(rows.len(), 1);
+                }
+            }
+            assert!(
+                response(reply(b"not-json"), raw)
+                    .unwrap_err()
+                    .contains("JSON")
+            );
+            let denied = host::HttpResponse {
+                status: 403,
+                ..reply(b"{}")
+            };
+            assert!(response(denied, raw).unwrap_err().contains("403"));
+        }
+    }
+
+    #[test]
+    fn item_limit_spans_windows_and_fails_before_expansion() {
+        let result = window(context(0, 15, json!({})), |_, _, _| Ok(reply(b"{}"))).unwrap();
+        assert_eq!(outputs(result).len(), 15);
+        let list = format!("[{}0]", "0,".repeat(MAX_ITEMS - 15));
+        let mut calls = 0;
+        let result = window(context(15, 2, json!({})), |_, _, _| {
+            calls += 1;
+            Ok(reply(list.as_bytes()))
+        });
+        assert!(matches!(result, Err(NodeError::Execution(msg)) if msg == ITEM_LIMIT));
+        assert_eq!(calls, 1);
+        assert!(!oversized_array(list.as_bytes(), MAX_ITEMS));
+        assert!(oversized_array(b" \n[[],null,{},[1,2]]", 3));
+        assert!(!oversized_array(b" \n[[],null,{},[1,2]]", 4));
+        assert!(window(context(0, 1, json!({})), |_, _, _| Ok(reply(b"{}"))).is_ok());
+    }
+
+    #[test]
+    fn byte_limit_counts_escaped_utf8_wrappers_delimiters_and_commas_across_windows() {
+        let value = json!("é\n\"");
+        let row = json!({"value":value});
+        let first = window(context(0, 15, json!({})), |_, _, _| {
+            Ok(reply(value.to_string().as_bytes()))
+        })
+        .unwrap();
+        assert_eq!(outputs(first).len(), 15);
+        let used = Value::Array(vec![row; 15]).to_string().len();
+        assert_eq!(BUDGET.get().bytes, used);
+        // Fill the rest with two responses below the 10 MiB transport cap.
+        // Each {"x":"..."} adds eight bytes plus its leading comma.
+        let payload = MAX_BYTES - used - 18;
+        let second = window(context(15, 2, json!({})), |_, _, source| {
+            let len = if source.index == 15 {
+                payload / 2
+            } else {
+                payload - payload / 2
+            };
+            Ok(reply(
+                format!(r#"{{"x":"{}"}}"#, "x".repeat(len)).as_bytes(),
+            ))
+        });
+        assert!(second.is_ok());
+        assert_eq!(BUDGET.get().bytes, MAX_BYTES);
+        let result = window(context(17, 1, json!({})), |_, _, _| Ok(reply(b"{}")));
+        assert!(matches!(result, Err(NodeError::Execution(msg)) if msg.contains("16 MiB")));
+    }
 
     fn build(config: Value) -> Result<host::HttpRequest, String> {
         request(validate(&config)?, &config, |key| Ok(config[key].clone()))

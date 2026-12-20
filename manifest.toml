@@ -1,5 +1,5 @@
 id = "google-sheets"
-version = "0.1.0"
+version = "0.2.0"
 kinds = ["sheets.values"]
 icon = "table-2"
 protocol = "0.3.0"

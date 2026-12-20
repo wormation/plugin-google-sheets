@@ -21,6 +21,10 @@
           {
             "from": "start",
             "to": "read"
+          },
+          {
+            "from": "read",
+            "to": "out"
           }
         ],
         "nodes": [
@@ -35,7 +39,7 @@
           },
           {
             "id": "read",
-            "type": "tenantpkg.google-sheets.sheets.values@0.1.0:bd82874445b8cf51d21da098c1aac3f19d05f106649c74118a014481927e96bf",
+            "type": "tenantpkg.google-sheets.sheets.values@0.2.0:670f8557720f47faf7d1dcef17e9fa727c73254b798496175000789e07fe8c28",
             "position": {
               "x": 270,
               "y": 0
@@ -44,7 +48,25 @@
               "spreadsheet": "{{ $json.sheet }}",
               "range": "{{ $json.cells }}",
               "operation": "read",
-              "credential": "rustmation:credential:0"
+              "credential": "rustmation:credential:0",
+              "useRawData": false
+            }
+          },
+          {
+            "id": "out",
+            "type": "core.set",
+            "position": {
+              "x": 540,
+              "y": 0
+            },
+            "config": {
+              "keepOnlySet": true,
+              "assignments": [
+                {
+                  "name": "mapped",
+                  "value": "{{ $json.values[0][1] }}"
+                }
+              ]
             }
           }
         ]
