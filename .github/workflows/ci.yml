@@ -13,10 +13,15 @@ jobs:
         with:
           persist-credentials: false
       - run: cargo test --locked
+      - run: node --test sender.test.mjs
       - id: build
-        uses: wormation/plugin-release-action@97bca9720ae4b14fca1d9114e6a8bbf05b12967a # v1.15.0
+        uses: wormation/plugin-release-action@be7fbc1a8be6dbfdb94532e640d6ab4b5e92dbca # v1.21.0
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: google-sheets-candidate
           path: ${{ steps.build.outputs.bundle-path }}
           if-no-files-found: error
+      - name: Verify the candidate against the smoke flows and access policy
+        env:
+          BUNDLE: ${{ steps.build.outputs.bundle-path }}
+        run: python3 check.py --bundle "$BUNDLE"

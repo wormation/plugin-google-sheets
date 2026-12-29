@@ -1,20 +1,79 @@
 id = "google-sheets"
-version = "0.2.0"
-kinds = ["sheets.values"]
-icon = "table-2"
+version = "0.3.0"
+kinds = ["sheets.values", "sheets.deleteSpreadsheet", "sheets.rowAdded", "sheets.rowUpdated", "sheets.rowChanged"]
+icon = "plugin:sheets"
 protocol = "0.3.0"
-requires_provider = "google@0.1.0#06a817e1e7bdbba2ab484c5ee389d51906f2abe294363b12bae87d37c098fa39"
+hosts = ["accounts.google.com", "oauth2.googleapis.com", "sheets.googleapis.com", "www.googleapis.com"]
+
+[icons]
+sheets = "icons/sheets.svg"
 
 [execution."sheets.values"]
-automatic_retry = true
-requires = ["expressions", "batch", "http", "http-body-10m", "http-alternative"]
+automatic_retry = false
+requires = ["expressions", "batch", "http", "http-body-10m", "http-alternative", "choices:tab", "choices:columns"]
+
+[execution."sheets.deleteSpreadsheet"]
+automatic_retry = false
+requires = ["expressions", "batch", "http"]
+
+[execution."sheets.rowAdded"]
+automatic_retry = false
+requires = ["callback-trigger"]
+
+[execution."sheets.rowUpdated"]
+automatic_retry = false
+requires = ["callback-trigger"]
+
+[execution."sheets.rowChanged"]
+automatic_retry = false
+requires = ["callback-trigger"]
 
 [[credential_bindings]]
-type = "sheets_read"
-kinds = ["sheets.values"]
+type = "deletion"
+kinds = ["sheets.deleteSpreadsheet"]
 required = true
 
 [[credential_bindings]]
 type = "sheets"
 kinds = ["sheets.values"]
 required = true
+
+[[credential_types]]
+id = "sheets"
+label = "Google Sheets"
+origin = "https://sheets.googleapis.com"
+fields = [
+  { name = "access", label = "Access", secret = false, default = "read", options = [{ value = "read", label = "Read only" }, { value = "edit", label = "Read and write" }], description = "Changing access later requires a new credential." },
+  { name = "client_id", label = "Client ID", secret = false },
+  { name = "client_secret", label = "Client secret", secret = true },
+]
+[credential_types.auth]
+kind = "oauth2_authorization_code"
+client_id = "client_id"
+client_secret = "client_secret"
+authorization_url = "https://accounts.google.com/o/oauth2/v2/auth"
+token_url = "https://oauth2.googleapis.com/token"
+offline = true
+lookup = { path = "/v4/spreadsheets/{spreadsheet}", id_url_prefix = "https://docs.google.com/spreadsheets/d/", access = ["read", "edit"] }
+permissions = [
+  { value = "read", scope = "https://www.googleapis.com/auth/spreadsheets.readonly", routes = [{ method = "GET", path = "/v4/spreadsheets" }] },
+  { value = "edit", scope = "https://www.googleapis.com/auth/spreadsheets", routes = [{ method = "GET", path = "/v4/spreadsheets" }, { method = "POST", path = "/v4/spreadsheets" }, { method = "PUT", path = "/v4/spreadsheets" }] },
+]
+
+[[credential_types]]
+id = "deletion"
+label = "Google Sheets · Delete spreadsheet"
+origin = "https://www.googleapis.com"
+fields = [
+  { name = "client_id", label = "Client ID", secret = false },
+  { name = "client_secret", label = "Client secret", secret = true },
+]
+[credential_types.auth]
+kind = "oauth2_authorization_code"
+client_id = "client_id"
+client_secret = "client_secret"
+authorization_url = "https://accounts.google.com/o/oauth2/v2/auth"
+token_url = "https://oauth2.googleapis.com/token"
+offline = true
+scope = "https://www.googleapis.com/auth/drive.file"
+routes = [{ method = "GET", path = "/drive/v3/files" }, { method = "DELETE", path = "/drive/v3/files" }]

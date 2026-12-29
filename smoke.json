@@ -7,7 +7,7 @@
       "name": "Google Sheets · read cells",
       "credentials": [
         {
-          "type": "plugin:4e035beec627474e85be1fcd9b9ac67191d311ba0dce2a5a0cf22b106ed0eab1",
+          "type": "plugin:69e86dedb1b1ecd1d988f7922786eee91d51d12161ced75e01100a8cab848061",
           "name": "Sheets read"
         }
       ],
@@ -39,7 +39,7 @@
           },
           {
             "id": "read",
-            "type": "tenantpkg.google-sheets.sheets.values@0.2.0:d2fd0c6a4c67d233c8f33a85497f7747acf9c98796f150fa941193248f257314",
+            "type": "tenantpkg.google-sheets.sheets.values@0.3.0:462b89650d5fd71c12bccebfb6fd10427e9a787097049aea0092e4c32095bd09",
             "position": {
               "x": 270,
               "y": 0

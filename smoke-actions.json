@@ -1,0 +1,176 @@
+{
+  "format": 1,
+  "variables": {},
+  "flows": [
+    {
+      "key": "28b07ace-a2d5-518c-a6a5-790ddefc3b03",
+      "name": "Sheets smoke · rowAdded",
+      "settings": {
+        "tags": [
+          "node-smoke-test"
+        ]
+      },
+      "credentials": [],
+      "definition": {
+        "nodes": [
+          {
+            "id": "watch",
+            "type": "tenantpkg.google-sheets.sheets.rowAdded@0.3.0:462b89650d5fd71c12bccebfb6fd10427e9a787097049aea0092e4c32095bd09",
+            "config": {
+              "applicationId": "rowAdded",
+              "sheetId": "0"
+            },
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": "out",
+            "type": "core.noop",
+            "config": {},
+            "position": {
+              "x": 250,
+              "y": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "watch",
+            "to": "out"
+          }
+        ]
+      }
+    },
+    {
+      "key": "4b41204d-715a-5991-b63e-1289940c9bf8",
+      "name": "Sheets smoke · rowUpdated",
+      "settings": {
+        "tags": [
+          "node-smoke-test"
+        ]
+      },
+      "credentials": [],
+      "definition": {
+        "nodes": [
+          {
+            "id": "watch",
+            "type": "tenantpkg.google-sheets.sheets.rowUpdated@0.3.0:462b89650d5fd71c12bccebfb6fd10427e9a787097049aea0092e4c32095bd09",
+            "config": {
+              "applicationId": "rowUpdated",
+              "sheetId": "0"
+            },
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": "out",
+            "type": "core.noop",
+            "config": {},
+            "position": {
+              "x": 250,
+              "y": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "watch",
+            "to": "out"
+          }
+        ]
+      }
+    },
+    {
+      "key": "2fdba978-501e-5f32-b132-71eb095ee113",
+      "name": "Sheets smoke · rowChanged",
+      "settings": {
+        "tags": [
+          "node-smoke-test"
+        ]
+      },
+      "credentials": [],
+      "definition": {
+        "nodes": [
+          {
+            "id": "watch",
+            "type": "tenantpkg.google-sheets.sheets.rowChanged@0.3.0:462b89650d5fd71c12bccebfb6fd10427e9a787097049aea0092e4c32095bd09",
+            "config": {
+              "applicationId": "rowChanged",
+              "sheetId": "0"
+            },
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": "out",
+            "type": "core.noop",
+            "config": {},
+            "position": {
+              "x": 250,
+              "y": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "watch",
+            "to": "out"
+          }
+        ]
+      }
+    },
+    {
+      "key": "4751f27b-0aaa-58e7-b01c-902326751f03",
+      "name": "Sheets smoke · deleteSpreadsheet",
+      "settings": {
+        "tags": [
+          "node-smoke-test"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "plugin:c18c74fd1a35a9ac9c305123f112c3a3967bef5e14e149e9aa7c366cea744750",
+          "name": "delete"
+        }
+      ],
+      "definition": {
+        "nodes": [
+          {
+            "id": "start",
+            "type": "trigger.start",
+            "config": {},
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": "delete",
+            "type": "tenantpkg.google-sheets.sheets.deleteSpreadsheet@0.3.0:462b89650d5fd71c12bccebfb6fd10427e9a787097049aea0092e4c32095bd09",
+            "config": {
+              "credential": "rustmation:credential:0",
+              "spreadsheet": "fixture-only",
+              "confirm": false
+            },
+            "position": {
+              "x": 250,
+              "y": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "start",
+            "to": "delete"
+          }
+        ]
+      }
+    }
+  ]
+}
