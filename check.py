@@ -45,7 +45,7 @@ def access(manifest):
         dict(method=m, path="/drive/v3/files") for m in ("GET", "DELETE")]
     grants = {
         "sheets.values": {"expressions", "batch", "http", "http-body-10m", "http-alternative",
-                          "choices:tab", "choices:columns"},
+                          "choices:tab", "choices:columns", "choices:sheetId"},
         "sheets.deleteSpreadsheet": {"expressions", "batch", "http"},
         "sheets.rowAdded": {"callback-trigger"},
         "sheets.rowUpdated": {"callback-trigger"},

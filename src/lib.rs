@@ -27,6 +27,9 @@ impl api::exports::wormation::node::node::Guest for Sheets {
             config_schema:json!({"httpAlternative":true,"httpBodyMiB":10,"lookups":{"tab":{
                 "path":"/v4/spreadsheets/{spreadsheet}","query":{"fields":{"value":"sheets(properties(title))"}},
                 "items":"/sheets","label":["/properties/title"],"value":"/properties/title"
+            },"sheetId":{
+                "path":"/v4/spreadsheets/{spreadsheet}","query":{"fields":{"value":"sheets(properties(title,sheetId))"}},
+                "items":"/sheets","label":["/properties/title"],"value":"/properties/sheetId"
             },"columns":{
                 "path":"/v4/spreadsheets/{spreadsheet}",
                 "query":{"ranges":{"a1Header":"tab"},"fields":{"value":"sheets(data(rowData(values(formattedValue))))"}},
@@ -43,7 +46,7 @@ impl api::exports::wormation::node::node::Guest for Sheets {
                     {"value":"deleteDimension","label":"Delete rows or columns from sheet"},
                     {"value":"createSpreadsheet","label":"Create spreadsheet"}
                 ],"runtimeExpression":false},
-                {"name":"spreadsheet","label":"Spreadsheet URL or ID","type":"string","expression":true,"required":true,"showIf":{"operation":["read","append","upsert","update","clear","createSheet","deleteSheet","deleteDimension"]},"placeholder":"https://docs.google.com/spreadsheets/d/…/edit"},
+                {"name":"spreadsheet","label":"Spreadsheet URL or ID","type":"string","expression":true,"required":true,"showIf":{"operation":["read","append","upsert","update","clear","createSheet","deleteSheet","deleteDimension"]},"placeholder":"https://docs.google.com/spreadsheets/d/…/edit","description":"Paste a link or ID to search tabs. If you map the spreadsheet, also enter or map the tab. The link’s gid is ignored."},
                 {"name":"title","label":"Title","type":"string","expression":true,"required":true,"showIf":{"operation":["createSheet","createSpreadsheet"]}},
                 {"name":"columnHeaders","label":"Column headers","type":"text","expression":true,"showIf":{"operation":["createSheet"]},"placeholder":"ID\nCustomer\nQuantity","description":"Optional. Enter one unique name per line, up to 100. Headers start at A1. Leave empty to create a blank tab."},
                 {"name":"tab","label":"Sheet tab","type":"string","expression":true,"showIf":{"operation":["read","append","clear","update","upsert"]},"description":"Choose a tab by name. Required for clear, update and append or update. A link’s gid does not select a tab."},
@@ -51,9 +54,9 @@ impl api::exports::wormation::node::node::Guest for Sheets {
                 {"name":"mappingMode","label":"Mapping mode","type":"select","runtimeExpression":false,"default":"json","initial":"columns","showIf":{"operation":["append","upsert","update"]},"options":[{"value":"columns","label":"Map each column manually"},{"value":"json","label":"JSON (advanced)"}]},
                 {"name":"columns","label":"Values to send","type":"keyValue","widget":"columnMapping","templateKeyValues":true,"expression":true,"required":true,"matchOperation":"upsert","showIf":{"operation":["append","upsert","update"],"mappingMode":["columns"]},"description":"Use unique headers in row 1. Leave a field blank to skip that cell."},
                 {"name":"range","label":"A1 range","type":"string","expression":true,"showIf":{"operation":["read","append"]},"hideIf":{"operation":["append"],"mappingMode":["columns"]},"placeholder":"A1:D100","description":"Include column names in the range. For a read, leave blank to use the whole selected tab. JSON append requires a range."},
-                {"name":"sheetId","label":"Sheet ID (gid)","type":"string","required":true,"expression":true,"showIf":{"operation":["deleteSheet","deleteDimension"]},"description":"Numeric tab ID from the sheet URL, including 0."},
+                {"name":"sheetId","label":"Sheet ID (gid)","type":"string","required":true,"expression":true,"showIf":{"operation":["deleteSheet","deleteDimension"]},"description":"Choose a tab by name to store its numeric ID, or enter or map the gid from its URL. Zero is valid. Check the tab again if you change spreadsheets."},
                 {"name":"dimension","label":"Delete","type":"select","default":"ROWS","options":[{"value":"ROWS","label":"Rows"},{"value":"COLUMNS","label":"Columns"}],"runtimeExpression":false,"showIf":{"operation":["deleteDimension"]}},
-                {"name":"start","label":"First row or column (1-based)","type":"string","expression":true,"required":true,"showIf":{"operation":["deleteDimension"]}},
+                {"name":"start","label":"First row or column (1-based)","type":"string","expression":true,"required":true,"showIf":{"operation":["deleteDimension"]},"description":"Enter 1 for row 1 or column A, 2 for row 2 or column B, and so on."},
                 {"name":"count","label":"Number to delete","type":"string","default":"1","expression":true,"showIf":{"operation":["deleteDimension"]}},
                 {"name":"keyColumn","label":"Match column","type":"string","runtimeExpression":false,"default":"A","showIf":{"operation":["upsert"],"mappingMode":["json"]},"description":"Column letter. Match the value in this position in the new row. Row 1 contains headers. Use one tab and unique keys per run."},
                 {"name":"row","label":"Row values (JSON)","type":"code","expression":true,"required":true,"showIf":{"operation":["update","upsert"],"mappingMode":["json"]},"description":"Enter an array starting in column A, for example [\"ID-7\",\"Alice\",2]. Null skips a cell."},
@@ -78,8 +81,8 @@ impl api::exports::wormation::node::node::Guest for Sheets {
                 {"name":"includeRowNumber","label":"Include row number","type":"boolean","widget":"checkbox","runtimeExpression":false,"optionGroup":"Output formatting","default":false,"showIf":row_fields(),"description":"Add the original sheet row as row_number. A column named row_number becomes row_number_2."},
                 {"name":"matches","label":"Return","type":"select","runtimeExpression":false,"optionGroup":"When filter has multiple matches","default":"first","showIf":row_fields(),"options":[{"value":"first","label":"First matching row"},{"value":"all","label":"All matching rows"}]},
                 {"name":"body","label":"Rows (JSON)","type":"code","expression":true,"default":"{}","showIf":{"operation":["append"],"mappingMode":["json"]},"description":"Example: {\"values\":[[\"Alice\",2],[\"Bob\",3]]}"},
-                {"name":"query","label":"Additional query parameters","type":"keyValue","templateKeyValues":true,"expression":true,"showIf":{"operation":["read","append"]},"hideIf":{"operation":["append"],"mappingMode":["columns"]}},
-                {"name":"useRawData","label":"Raw data (full response)","type":"boolean","widget":"checkbox","runtimeExpression":false,"default":false}
+                {"name":"query","label":"Additional query parameters","type":"keyValue","templateKeyValues":true,"expression":true,"showIf":{"operation":["read","append"]},"hideIf":{"operation":["append"],"mappingMode":["columns"]},"description":"Enter one Sheets API name and value per row. On reads, valueRenderOption = FORMATTED_VALUE overrides formatting to return displayed text. On JSON append, valueInputOption = USER_ENTERED lets Sheets parse numbers and formulas. Leave empty for defaults."},
+                {"name":"useRawData","label":"Raw data (full response)","type":"boolean","widget":"checkbox","runtimeExpression":false,"default":false,"description":"Return the HTTP status, headers and body together instead of mapping individual rows."}
             ]}).to_string()}, actions::delete_descriptor()];
         nodes.extend(triggers::descriptors());
         nodes
@@ -924,7 +927,8 @@ mod tests {
             schema["fields"].as_array().unwrap().last().unwrap().clone(),
             json!({
                 "name":"useRawData","type":"boolean","widget":"checkbox",
-                "label":"Raw data (full response)","default":false,"runtimeExpression":false
+                "label":"Raw data (full response)","default":false,"runtimeExpression":false,
+                "description":"Return the HTTP status, headers and body together instead of mapping individual rows."
             })
         );
         for flag in [

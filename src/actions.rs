@@ -20,9 +20,9 @@ pub fn delete_descriptor() -> Descriptor {
         automatic_retry: false,
         requires: vec![Capability::Batch, Capability::Http, Capability::Expressions],
         config_schema: json!({"fields":[
-            {"name":"spreadsheet","label":"Spreadsheet URL or ID","type":"string","expression":true,"required":true},
+            {"name":"spreadsheet","label":"Spreadsheet URL or ID","type":"string","expression":true,"required":true,"description":"Paste the link or ID of a spreadsheet accessible to this Drive app. A gid in the link does not limit deletion to one tab."},
             {"name":"confirm","label":"Permanently delete this spreadsheet","type":"boolean","widget":"checkbox","runtimeExpression":false,"default":false,"description":"Deletes every tab. This cannot be undone. Supply exactly one input item."},
-            {"name":"useRawData","label":"Raw data (full response)","type":"boolean","widget":"checkbox","runtimeExpression":false,"default":false}
+            {"name":"useRawData","label":"Raw data (full response)","type":"boolean","widget":"checkbox","runtimeExpression":false,"default":false,"description":"Include HTTP status, headers and body in the result."}
         ]}).to_string(),
     }
 }

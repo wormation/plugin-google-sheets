@@ -15,7 +15,7 @@
         "nodes": [
           {
             "id": "watch",
-            "type": "tenantpkg.google-sheets.sheets.rowAdded@0.3.0:462b89650d5fd71c12bccebfb6fd10427e9a787097049aea0092e4c32095bd09",
+            "type": "tenantpkg.google-sheets.sheets.rowAdded@0.3.1:a68cbf3aa4ad3df6f7a8aa22a04f200718b8dffa1dd1c7f95ae1024adaf125a6",
             "config": {
               "applicationId": "rowAdded",
               "sheetId": "0"
@@ -56,7 +56,7 @@
         "nodes": [
           {
             "id": "watch",
-            "type": "tenantpkg.google-sheets.sheets.rowUpdated@0.3.0:462b89650d5fd71c12bccebfb6fd10427e9a787097049aea0092e4c32095bd09",
+            "type": "tenantpkg.google-sheets.sheets.rowUpdated@0.3.1:a68cbf3aa4ad3df6f7a8aa22a04f200718b8dffa1dd1c7f95ae1024adaf125a6",
             "config": {
               "applicationId": "rowUpdated",
               "sheetId": "0"
@@ -97,7 +97,7 @@
         "nodes": [
           {
             "id": "watch",
-            "type": "tenantpkg.google-sheets.sheets.rowChanged@0.3.0:462b89650d5fd71c12bccebfb6fd10427e9a787097049aea0092e4c32095bd09",
+            "type": "tenantpkg.google-sheets.sheets.rowChanged@0.3.1:a68cbf3aa4ad3df6f7a8aa22a04f200718b8dffa1dd1c7f95ae1024adaf125a6",
             "config": {
               "applicationId": "rowChanged",
               "sheetId": "0"
@@ -135,7 +135,7 @@
       },
       "credentials": [
         {
-          "type": "plugin:c18c74fd1a35a9ac9c305123f112c3a3967bef5e14e149e9aa7c366cea744750",
+          "type": "plugin:c759e24ae1241464e33b04cfcc8f0e25c80b53d3ec485365b340f82600f2dec9",
           "name": "delete"
         }
       ],
@@ -152,7 +152,7 @@
           },
           {
             "id": "delete",
-            "type": "tenantpkg.google-sheets.sheets.deleteSpreadsheet@0.3.0:462b89650d5fd71c12bccebfb6fd10427e9a787097049aea0092e4c32095bd09",
+            "type": "tenantpkg.google-sheets.sheets.deleteSpreadsheet@0.3.1:a68cbf3aa4ad3df6f7a8aa22a04f200718b8dffa1dd1c7f95ae1024adaf125a6",
             "config": {
               "credential": "rustmation:credential:0",
               "spreadsheet": "fixture-only",

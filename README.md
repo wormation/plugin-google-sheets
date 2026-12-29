@@ -5,7 +5,7 @@ read and write rows, and delete rows or columns. **Delete spreadsheet** is a
 separate node with its own Drive permission. Three [row triggers](#row-triggers)
 start flows when rows appear or change.
 
-Version 0.3.0 includes its own credentials. Use Wormation **0.77.0 or later**
+Version 0.3.1 includes its own credentials. Use Wormation **0.77.0 or later**
 for the server, workers and Admin UI to support selectable OAuth permissions
 and column mapping. Existing 0.2.0 read and append mappings keep their output
 shape. For older workflows see [Upgrade from 0.1.0](#upgrade-from-010).
@@ -40,6 +40,13 @@ access level. Only the spreadsheet ID is taken from the link. Choose a tab
 and enter `A1:C2`, or leave the tab blank and enter `'Sales Q1'!A1:C2`.
 For dynamic spreadsheets, map the tab name or the qualified range directly.
 Discovery reads titles from Sheets without Drive access.
+
+For **Delete sheet** and **Delete rows or columns from sheet**, approve the
+separate `choices:sheetId` lookup. Enter a spreadsheet link or ID, then search
+**Sheet ID (gid)** by tab name. Selecting a result stores its numeric ID.
+This lookup reads only tab titles and IDs. Without lookup approval or with a
+mapped spreadsheet, type the tab's `gid` (including `0`) or map a value such
+as `{{ $json.sheetId }}`. Verify the target before confirming deletion.
 
 New **Get row(s) in sheet** nodes use the first row of the range as column names.
 For example, read `A1:B4` with `Col1` and `Col2` in the first row:
@@ -91,7 +98,10 @@ per input, preserving the two-dimensional array and cell types. An empty
 range can omit `values` entirely; check for it before indexing.
 The default operation is `read`. For `append` in **JSON (advanced)** mode, supply a JSON body such as
 `{"values":[["Alice",2,true]]}` or a body expression like `{{ $json.data }}`.
-Query pairs retain their order. Append adds `valueInputOption=RAW` unless
+Use **Additional query parameters** for one name and value per row. For
+example, `valueRenderOption` with `FORMATTED_VALUE` returns displayed cell
+text on reads and overrides the formatting setting. Query pairs retain
+their order. JSON append adds `valueInputOption=RAW` unless
 already supplied; set it to `USER_ENTERED` to let Sheets interpret values.
 One multi-row append returns one complete receipt. Read the row count with
 `{{ $json.updates.updatedRows }}`. Leave **Retry on failure** off for appends.
@@ -135,8 +145,8 @@ or multi-row append. Saved configurations without `mappingMode` keep JSON.
 | Create spreadsheet | Enter a title. Use `{{ $json.spreadsheetId }}` in the next node. |
 | Create sheet | Enter the spreadsheet link or ID and the new tab title. Optionally enter up to 100 unique headers, one per line, or map an array. The new tab ID is in `{{ $json.sheetId }}` and `{{ $json.replies[0].addSheet.properties.sheetId }}`. |
 | Clear sheet | Choose **Whole Sheet** (optionally **Keep First Row**), **Specific Rows** (start number and count), **Specific Columns** (start letter and count) or **Specific Range** (e.g. `B2:D10` on the selected tab). Confirm to remove values and formulas while preserving formatting and cell positions. |
-| Delete sheet | Enter the numeric tab ID (`gid` in the link, possibly `0`) and confirm removal of the entire tab. |
-| Delete rows or columns from sheet | Enter the tab ID, choose rows or columns, enter the first position and count, and confirm. Both row 1 and column A start at 1. Later cells shift up or left. |
+| Delete sheet | Select the tab by name or enter its numeric ID and confirm removal of the entire tab. |
+| Delete rows or columns from sheet | Select the tab or enter its ID, choose rows or columns, enter the first position and count, and confirm. Both row 1 and column A start at 1. Later cells shift up or left. |
 | Update row in sheet | Select a tab and enter the absolute row number, for example `{{ $json.row_number }}` from a read with numbering enabled. |
 | Append or update row in sheet | Choose a match column by name, or enter its letter in JSON mode. |
 
@@ -234,10 +244,21 @@ a matching active flow. Changing the source, key header or URL resets the baseli
 | 429, service outage or lost reply | Wait for quota or service recovery. Check the target sheet before retrying a write to avoid duplicates. |
 | Large read hits a limit | Sheets values reads have no page token. Request smaller A1 ranges, for example `A2:D1001` then `A1002:D2001`. Turn off **Use first row as column names** for chunks without headers. |
 
+## Upgrade from 0.3.0
+
+Keep v0.3.0 enabled for pinned workflows and queued runs. Install v0.3.1
+and review its grants. The new `choices:sheetId` permission is optional.
+It uses the same Sheets API and OAuth scopes. Review the upgrade in a draft,
+select a Sheets connection for the new version, then save, reopen and test
+a read before publishing. You can reuse the Google OAuth app when authorizing
+the new connection.
+Existing `sheetId` values, expressions and confirmation settings keep their
+meaning. Restore the previous revision to roll back.
+
 ## Upgrade from 0.1.0
 
 1. Keep the provider, previous plugin, credentials and grants available for
-   pinned flows and queued runs. Install and enable 0.3.0, authorize its
+   pinned flows and queued runs. Install and enable 0.3.1, authorize its
    credential and select it in a draft. This also applies to 0.2.0 upgrades.
 2. Review the exact version and digest in a draft. **Only for 0.1.0**, replace
    `{{ $json.body.values[0][1] }}` with `{{ $json.values[0][1] }}` and
@@ -306,10 +327,10 @@ python3 check.py --bundle "$BUNDLE"
 
 Here `BUNDLE` is the path to the downloaded `.wormation-plugin` file.
 The disposable worker routes OAuth and Sheets requests to loopback. The
-optional `--previous PATH_TO_SHEETS_0.2.0 --legacy-provider PATH_TO_GOOGLE_0.1.0`
-checks the old pin, draft upgrade and rollback with a fixture HTTP credential.
-Repeat with Sheets 0.1.0 to check the original response wrapper. Set `WORMATION_PREVIOUS_SERVER`
-to a pre-retirement server binary for this optional check.
+optional `--previous PATH_TO_SHEETS_0.3.0` checks the old pin, draft upgrade
+and rollback with a fixture HTTP credential. For historical 0.2.0 and 0.1.0
+fixtures only, also pass `--legacy-provider PATH_TO_GOOGLE_0.1.0` and set
+`WORMATION_PREVIOUS_SERVER` to a pre-retirement server binary.
 Use `--marketplace` with published bundles only.
 
 ### Marketplace verification
@@ -324,7 +345,7 @@ Use `--marketplace` with published bundles only.
    bindings above before approving access. Leave historical six-host versions
    disabled on the live bench.
 3. Use a dedicated test account and a disposable spreadsheet. With just the
-   three Sheets hosts, test tab search, import `smoke.json`, and compare
+   three Sheets hosts, test tab name and ID searches, import `smoke.json`, and compare
    individual and combined reads, including a range of several thousand rows.
    Verify that read-only access blocks writes. With a separate edit grant,
    load columns, append a unique test row, check the receipt and read it back.

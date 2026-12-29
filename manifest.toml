@@ -1,5 +1,5 @@
 id = "google-sheets"
-version = "0.3.0"
+version = "0.3.1"
 kinds = ["sheets.values", "sheets.deleteSpreadsheet", "sheets.rowAdded", "sheets.rowUpdated", "sheets.rowChanged"]
 icon = "plugin:sheets"
 protocol = "0.3.0"
@@ -10,7 +10,7 @@ sheets = "icons/sheets.svg"
 
 [execution."sheets.values"]
 automatic_retry = false
-requires = ["expressions", "batch", "http", "http-body-10m", "http-alternative", "choices:tab", "choices:columns"]
+requires = ["expressions", "batch", "http", "http-body-10m", "http-alternative", "choices:tab", "choices:columns", "choices:sheetId"]
 
 [execution."sheets.deleteSpreadsheet"]
 automatic_retry = false

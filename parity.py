@@ -26,6 +26,7 @@ EXPANDED = [{"id": 1}, {"value": 2}, {"value": None}, {"value": [3]}, {"value": 
 PREVIOUS_SHA = {
     "0.1.0": "b56e7345ef64320e11acbf5344908480ae2fbc79307001f290a9fedbc4e99b13",
     "0.2.0": "f994b6670f3e64afb93e159b9524d6555622b16f9054058043c5e06b14f45438",
+    "0.3.0": "c06993d45d0d2ec57f068a94bdca0fff9de48a71bb8ae0ec5cc08a7ce939474a",
 }
 
 
@@ -60,11 +61,13 @@ def legacy_pin(call, bundle, credential, calls):
     version = json.loads(bundle.read_bytes())["manifest"]["version"]
     assert hashlib.sha256(bundle.read_bytes()).hexdigest() == PREVIOUS_SHA[version]
     old = api.install(call, bundle)
-    source, = old["kinds"]
+    source, = [k for k in old["kinds"] if ".sheets.values@" in k]
     assert old["version"] == version
+    approved = ([c["id"] for c in old["credentialRequests"] if c["origin"] == ORIGIN]
+                if version == "0.3.0" else list(recipes(old).values()))
     call("PluginService/SetPluginActivation", package=old["package"], version=old["version"],
          installation=old["installation"], enabled=True, hosts=HOSTS, acknowledgeUnsigned=True,
-         approvedTypes=list(recipes(old).values()),
+         approvedTypes=approved,
          operations=[dict(kind=source, operation="http-alternative", approved=True)])
     flow = call("FlowService/CreateFlow", name=f"Sheets {version} upgrade")["flow"]
     start, = flow["nodes"]
@@ -147,6 +150,11 @@ def check(args):
                     "ranges":["'Sam''s Q1'!1:1"], "fields":["sheets(data(rowData(values(formattedValue))))"]}
                 cells = [dict(formattedValue=name) for name in created_headers]
                 return 200, dict(sheets=[dict(data=[dict(rowData=[dict(values=cells)])])])
+            if mode == "sheetId":
+                assert method == "GET" and parse_qs(urlsplit(path).query) == {
+                    "fields":["sheets(properties(title,sheetId))"]}
+                return 200, dict(sheets=[dict(properties=dict(title="Home", sheetId=0)),
+                                         dict(properties=dict(title="Sales Q1", sheetId=127))])
             assert method == "GET" and parse_qs(urlsplit(path).query) == {"fields":["sheets(properties(title))"]}
             return 200, dict(sheets=[dict(properties=dict(title=title)) for title in ["Home", "Sales Q1"]])
         if mode == "empty":
@@ -189,21 +197,24 @@ def check(args):
             return 200, b"{}".ljust(10 * 1024 * 1024 + int(mode == "oversize"))
         return 200, RECEIPT if method == "POST" else RANGE
 
-    with api.tenant(respond, upgrade=bool(args.previous)) as call:
+    retired = args.previous and json.loads(args.previous.read_bytes())["manifest"]["version"] != "0.3.0"
+    with api.tenant(respond, upgrade=bool(retired)) as call:
         def bearer(origin):
             return call("CredentialService/CreateCredential", name="Bearer " + origin, type="httpBearer",
                         fields=dict(origin=origin, token="access-generic"))["credential"]["id"]
 
         generic = bearer(ORIGIN)
         wrong = bearer("https://other.invalid")
-        if args.previous:
+        if retired:
             api.install(call, args.legacy_provider)
+        if args.previous:
             pinned = legacy_pin(call, args.previous, generic, calls)
+        if retired:
             call.upgrade()
         plugin = api.install(call, args.bundle, "wormation/plugin-google-sheets" if args.marketplace else None)
         kind, = [k for k in plugin["kinds"] if ".sheets.values@" in k]
         component = base64.b64decode(json.loads(args.bundle.read_bytes())["component"], validate=True)
-        assert kind == "tenantpkg.google-sheets.sheets.values@0.3.0:" + hashlib.sha256(component).hexdigest()
+        assert kind == "tenantpkg.google-sheets.sheets.values@0.3.1:" + hashlib.sha256(component).hexdigest()
         target, = [c for c in plugin["credentialRequests"] if c["origin"] == ORIGIN]
         assert not plugin.get("providerPin") and sorted(plugin["requestedHosts"]) == HOSTS + ["www.googleapis.com"]
         print(kind, target["id"], hashlib.sha256(args.bundle.read_bytes()).hexdigest(), flush=True)
@@ -225,6 +236,11 @@ def check(args):
         node_type = next(t for t in call("FlowService/ListNodeTypes")["types"] if t["type"] == kind)
         fields = {f["name"]: f for f in json.loads(node_type["configSchemaJson"])["fields"]}
         assert "baseUrl" not in fields
+        assert fields["sheetId"]["lookup"] == "declared"
+        assert [p["name"] for p in fields["sheetId"]["lookupParents"]] == ["spreadsheet"]
+        assert fields["sheetId"]["showIf"] == {"operation":["deleteSheet","deleteDimension"]}
+        assert fields["sheetId"]["expression"] and fields["sheetId"]["required"]
+        assert all(key in fields["query"]["description"] for key in ("valueRenderOption", "valueInputOption"))
         assert fields["columnHeaders"]["showIf"] == {"operation":["createSheet"]}
         assert fields["columnHeaders"]["type"] == "text" and fields["columnHeaders"]["expression"]
         assert not fields["columnHeaders"].get("required")
@@ -329,6 +345,35 @@ def check(args):
         page = call("PluginService/LookupPluginChoices", **columns)
         assert page["choices"] == [dict(label=name, value=name) for name in ("Name","ID")]
         assert len(calls) == 1
+        mode = "sheetId"
+        gid = dict(request, field="sheetId", credentialId=accounts["append"], parents=dict(spreadsheet=link))
+        calls.clear()
+        try:
+            call("PluginService/LookupPluginChoices", **gid)
+        except RuntimeError:
+            assert not calls
+        else:
+            raise AssertionError("Tab and column grants also allowed tab ID discovery")
+        call("PluginService/SetPluginActivation", **dict(http, operations=http["operations"] + [
+            dict(kind=kind, operation="choices:"+name, approved=True) for name in ("tab","columns","sheetId")]))
+        for expected, parent, search, title, value in [
+                ("read", link, "home", "Home", "0"), ("append", "book", "sales", "Sales Q1", "127")]:
+            calls.clear()
+            page = call("PluginService/LookupPluginChoices", **dict(gid, credentialId=accounts[expected],
+                        parents=dict(spreadsheet=parent), search=search))
+            assert page["choices"] == [dict(label=title, value=value)]
+            assert len(calls) == 1
+        calls.clear()
+        for op, value in [("deleteSheet", "0"), ("deleteDimension", "{{ $json.gid }}")]:
+            config = dict(operation=op, credential=accounts["append"], spreadsheet=link, sheetId=value)
+            if op == "deleteDimension":
+                config.update(start="2", count="1", dimension="ROWS")
+            node["configJson"] = json.dumps(config)
+            saved = save_and_reopen(call, saved)
+            node = next(n for n in saved["nodes"] if n["type"] == kind)
+            assert json.loads(node["configJson"]) == config and not calls
+        node["configJson"] = previous_config
+        print("Independent tab ID grant, searches, zero and mapped deletion IDs passed", flush=True)
         mapping_config = dict(credential=accounts["append"], spreadsheet=link, tab="Sam's Q1",
                               operation="upsert", mappingMode="columns",
                               columns=[dict(position=1, name="ID", match=True, value="{{ $json.id }}")])
@@ -531,7 +576,7 @@ if __name__ == "__main__":
     parser.add_argument("--wormation", type=Path, default=Path("../../wormation"))
     parser.add_argument("--bundle", type=Path, default=Path("target/google-sheets.wormation-plugin"))
     parser.add_argument("--legacy-provider", type=Path, default=Path("../credential-provider-google/google.wormation-plugin"))
-    parser.add_argument("--previous", type=Path, help="Released 0.1.0 or 0.2.0 bundle for upgrade and rollback")
+    parser.add_argument("--previous", type=Path, help="Released 0.1.0, 0.2.0 or 0.3.0 bundle for upgrade and rollback")
     parser.add_argument("--marketplace", action="store_true")
     parser.add_argument("--export-smoke", type=Path)
     args = parser.parse_args()

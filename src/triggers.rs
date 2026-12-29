@@ -25,7 +25,7 @@ pub fn descriptors() -> impl Iterator<Item = Descriptor> {
         config_schema: json!({
             "fields":[
                 {"name":"applicationId","type":"string","label":"Callback application ID","required":true,"description":"From the server callback configuration. Use the spreadsheet ID as the subscription ID."},
-                {"name":"sheetId","type":"string","label":"Sheet ID (gid)","required":true,"description":"Link this numeric tab ID as the callback account. Use the Apps Script sender from the plugin README."}
+                {"name":"sheetId","type":"string","label":"Sheet ID (gid)","required":true,"description":"Copy the numeric gid from the tab URL, including 0. Use the same ID for the callback account and SHEET_ID in Apps Script."}
             ],
             "callbackTrigger":{
                 "challenge":"hub-json",
